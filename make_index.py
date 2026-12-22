@@ -7,8 +7,8 @@ Größe in Bytes und SHA-256-Prüfsumme in der Liste; die App prüft Größe
 und Prüfsumme nach dem Download, bevor sie ein Paket entpackt.
 
 Beispiele:
-    python3 tools/make_index.py                 # packages/ -> index.json
-    python3 tools/make_index.py --prune         # zusätzlich Pakete älter
+    python3 make_index.py                       # Root -> index.json
+    python3 make_index.py --prune         # zusätzlich Pakete älter
                                                 # als 12 Monate löschen
 Datenquelle: piebro/deutsche-bahn-data (Hugging Face, CC BY 4.0, DB-Daten).
 Keine offiziellen DB-Angaben.
@@ -20,8 +20,8 @@ import re
 from datetime import date, datetime, timezone
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
-PACKAGES_DIR = ROOT / "packages"
+ROOT = Path(__file__).resolve().parent
+PACKAGES_DIR = ROOT  # flaches Layout: Pakete liegen im Root
 INDEX_PATH = ROOT / "index.json"
 NAME_RE = re.compile(r"^month-(\d{4}-\d{2})\.db\.gz$")
 
@@ -48,7 +48,7 @@ def collect(packages_dir: Path) -> list:
             continue
         packages.append({
             "month": match.group(1),
-            "file": f"packages/{path.name}",
+            "file": path.name,
             "size": path.stat().st_size,
             "sha256": sha256_of(path),
         })
