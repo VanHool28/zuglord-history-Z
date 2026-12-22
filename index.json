@@ -1,0 +1,80 @@
+{
+  "app": "Zuglord Historie",
+  "generated_at": "2026-12-22T15:50:33+00:00",
+  "source": "piebro/deutsche-bahn-data (Hugging Face, CC BY 4.0, DB-Daten)",
+  "note": "Keine offiziellen DB-Angaben. Prüfungshilfe, keine DB-Auskunft.",
+  "packages": [
+    {
+      "month": "2025-12",
+      "file": "packages/month-2025-12.db.gz",
+      "size": 3800991,
+      "sha256": "eb09db27744edad6b83e97ea2f72c13ea4ece81448b0581e8ba618ff2472bf7d"
+    },
+    {
+      "month": "2026-01",
+      "file": "packages/month-2026-01.db.gz",
+      "size": 3834215,
+      "sha256": "3e69ad7c1eef1208d82517b891519958c58b1f7d13201e9d5d573f5d4cf94d79"
+    },
+    {
+      "month": "2026-02",
+      "file": "packages/month-2026-02.db.gz",
+      "size": 3296844,
+      "sha256": "67aecda32a1ce1e943fd5e62a67c9eed33563b3fd83264ce42815144a0190b26"
+    },
+    {
+      "month": "2026-03",
+      "file": "packages/month-2026-03.db.gz",
+      "size": 3428913,
+      "sha256": "7e6f442b274df513740c166c9c015f2961c9c4222eed0f540bc67ea8a48ab666"
+    },
+    {
+      "month": "2026-04",
+      "file": "packages/month-2026-04.db.gz",
+      "size": 3354805,
+      "sha256": "4772e250d02a7ddd057b78fa72ad37eea48430f2cbff98e234ad1ffeb86e3318"
+    },
+    {
+      "month": "2026-05",
+      "file": "packages/month-2026-05.db.gz",
+      "size": 3489069,
+      "sha256": "45b04388dbc3b29accbab18c0df63aa2a965134da7a00ffdbec9b8cd781b448b"
+    },
+    {
+      "month": "2026-06",
+      "file": "packages/month-2026-06.db.gz",
+      "size": 3338728,
+      "sha256": "dfb2d1bfc941297b085e561112298aa8c29214972928f56729463ebfe7750e60"
+    },
+    {
+      "month": "2026-07",
+      "file": "packages/month-2026-07.db.gz",
+      "size": 3433426,
+      "sha256": "7b406d4c39fb3b2e64db2953170467515d98e391aa7ae742e08fa5b1e895768e"
+    },
+    {
+      "month": "2026-08",
+      "file": "packages/month-2026-08.db.gz",
+      "size": 3476825,
+      "sha256": "00eff27fa68c6362141115a2452d0bd7f69ba297a739c5a2dacad2e4bcf71eb7"
+    },
+    {
+      "month": "2026-09",
+      "file": "packages/month-2026-09.db.gz",
+      "size": 3542647,
+      "sha256": "309c3cefeda69ea5cbb4407f8e534d339f6b55e3170641f6d9c4ce4c62cb14a4"
+    },
+    {
+      "month": "2026-10",
+      "file": "packages/month-2026-10.db.gz",
+      "size": 3448439,
+      "sha256": "4fdbf6847eb74a6793eb78c91055ba9d27d3e822e9933f249ae4a9e397f0b288"
+    },
+    {
+      "month": "2026-11",
+      "file": "packages/month-2026-11.db.gz",
+      "size": 3271846,
+      "sha256": "5b7a0f414395e0cd9efe93cd9f7550493428e7c25a49902f98f0a22493ad31c4"
+    }
+  ]
+}

@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Zuglord Historie – Updates</title>
+<style>
+  body { background:#0d1420; color:#f2f5f9; font-family:system-ui,sans-serif;
+         margin:0; padding:24px; line-height:1.5; }
+  main { max-width:640px; margin:0 auto; }
+  h1 { color:#ec0016; font-size:1.6rem; }
+  a { color:#7ab8ff; }
+  .card { background:#1b2635; border-radius:12px; padding:16px; margin:16px 0; }
+  .muted { color:#9fb0c3; font-size:.9rem; }
+  li { margin:4px 0; }
+</style>
+</head>
+<body>
+<main>
+  <h1>🚄 Zuglord Historie</h1>
+  <p>Ticketprüfung für die Fahrkartenkontrolle: War die Zugbindung
+     aufgehoben, ist das ungenutzte Ticket noch gültig?</p>
+
+  <div class="card">
+    <strong>App herunterladen</strong>
+    <p class="muted">APK-Download-Link wird hier eingetragen, sobald die
+       finale Version gebaut ist (Platzhalter).</p>
+    <!-- TODO: href durch echten APK-Link ersetzen -->
+    <p><a href="#">Zuglord Historie APK (Platzhalter)</a></p>
+  </div>
+
+  <div class="card">
+    <strong>Update-Daten</strong>
+    <p class="muted">Die App lädt neue Monatsdaten automatisch von dieser
+       Seite (<a href="index.json">index.json</a>). Verfügbare Monate:</p>
+    <ul id="months"><li class="muted">wird geladen …</li></ul>
+  </div>
+
+  <p class="muted">Daten: piebro/deutsche-bahn-data (Hugging Face,
+     CC BY 4.0, DB-Daten). Keine offiziellen DB-Angaben.
+     Prüfungshilfe nach der 1-Jahr-Regel, keine DB-Auskunft.</p>
+</main>
+<script>
+fetch('index.json').then(r => r.json()).then(idx => {
+  const ul = document.getElementById('months');
+  ul.innerHTML = '';
+  idx.packages.forEach(p => {
+    const li = document.createElement('li');
+    const a = document.createElement('a');
+    a.href = p.file;
+    a.textContent = p.month;
+    li.appendChild(a);
+    li.appendChild(document.createTextNode(
+      ' (' + (p.size/1e6).toFixed(1).replace('.', ',') + ' MB)'));
+    ul.appendChild(li);
+  });
+}).catch(() => {
+  document.getElementById('months').innerHTML =
+    '<li class="muted">index.json nicht erreichbar.</li>';
+});
+</script>
+</body>
+</html>
