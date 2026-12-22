@@ -1,0 +1,66 @@
+name: Monatliche Update-Daten
+
+on:
+  schedule:
+    - cron: "0 6 5 * *"
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Repository auschecken
+        uses: actions/checkout@v4
+
+      - name: Python einrichten
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: DuckDB installieren (für den Indexer)
+        run: pip install duckdb
+
+      - name: Zielmonat bestimmen (Vormonat)
+        id: month
+        run: |
+          MONTH=$(python3 -c "
+          from datetime import date
+          today = date.today()
+          year, mon = today.year, today.month - 1
+          if mon == 0:
+              year, mon = year - 1, 12
+          print(f'{year:04d}-{mon:02d}')")
+          echo "month=$MONTH" >> "$GITHUB_OUTPUT"
+          echo "Zielmonat: $MONTH"
+
+      - name: Monatspaket erzeugen (falls noch nicht vorhanden)
+        run: |
+          MONTH="${{ steps.month.outputs.month }}"
+          if [ -f "month-$MONTH.db.gz" ]; then
+            echo "Monat $MONTH ist schon vorhanden, nichts zu tun."
+            exit 0
+          fi
+          mkdir -p data
+          python3 indexer.py --month "$MONTH" --db data/zuglord.sqlite3
+          python3 export_month_package.py --month "$MONTH" \
+            --db data/zuglord.sqlite3 --out ./
+
+      - name: index.json aktualisieren und alte Pakete entfernen
+        run: |
+          python3 make_index.py --prune
+          python3 test_index.py
+
+      - name: Änderungen committen
+        run: |
+          git config user.name "zuglord-historie-bot"
+          git config user.email "actions@github.com"
+          git add month-*.db.gz index.json
+          if git diff --cached --quiet; then
+            echo "Keine Änderungen."
+          else
+            git commit -m "Update-Daten: Monat ${{ steps.month.outputs.month }}"
+            git push
+          fi
