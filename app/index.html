@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0D1420">
+<meta name="description" content="Zuglord Historie – Prüfungshilfe: War die Zugbindung aufgehoben? Historische Fahrplandaten der letzten 12 Monate, direkt im Browser.">
+<title>Zuglord Historie</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- Hauptansicht -->
+<main id="view-main">
+  <header class="app-header">
+    <img class="portrait" src="portrait.webp" alt="Der Zuglord aus THE LAST STOP">
+    <h1 class="app-title">Zuglord Historie</h1>
+    <button id="btn-settings" class="icon-btn" type="button" aria-label="Einstellungen" title="Einstellungen">⚙️</button>
+  </header>
+
+  <h2 class="headline">Ticketprüfung</h2>
+  <p class="sub">War die Zugbindung aufgehoben? Ist das ungenutzte Ticket noch gültig?</p>
+  <p class="hint">Von Hand ausfüllen – oder unten mit dem Daumen „Ticket-Code scannen“ tippen.</p>
+
+  <form id="check-form" autocomplete="off">
+    <label for="input-date">Reisedatum des Tickets</label>
+    <input id="input-date" type="date" required>
+
+    <div class="row">
+      <div class="col">
+        <label for="input-type">Zugtyp</label>
+        <select id="input-type">
+          <option>ICE</option>
+          <option>IC</option>
+          <option>EC</option>
+        </select>
+      </div>
+      <div class="col">
+        <label for="input-number">Zugnummer</label>
+        <input id="input-number" type="text" inputmode="numeric" pattern="[0-9]*"
+               placeholder="z. B. 1021" required>
+      </div>
+    </div>
+
+    <div class="row">
+      <div class="col">
+        <label for="input-from">Von</label>
+        <input id="input-from" type="text" placeholder="z. B. Frankfurt">
+      </div>
+      <div class="col">
+        <label for="input-to">Bis / Ziel</label>
+        <input id="input-to" type="text" placeholder="z. B. Nürnberg">
+      </div>
+    </div>
+
+    <button id="btn-check" class="btn-check" type="submit">TICKET PRÜFEN</button>
+  </form>
+
+  <p id="status" class="status" role="status"></p>
+  <section id="verdict" aria-live="polite"></section>
+  <button id="btn-stops" class="btn-secondary hidden" type="button">🚉 Alle Halte anzeigen</button>
+  <section id="stops" class="hidden"></section>
+
+  <p class="coverage" id="coverage-main"></p>
+</main>
+
+<!-- Scan-Knopf fest unten im Daumenbereich -->
+<button id="btn-scan" class="btn-scan" type="button">📷 Ticket-Code scannen</button>
+
+<!-- Scan-Ansicht -->
+<div id="view-scan" class="overlay hidden" role="dialog" aria-label="Ticket-Code scannen">
+  <video id="scan-video" playsinline muted></video>
+  <div class="scan-frame" aria-hidden="true"></div>
+  <p class="scan-hint">Den großen Aztec-Code des Tickets in den Rahmen halten.</p>
+  <p id="scan-status" class="scan-status" role="status"></p>
+  <button id="btn-scan-close" class="btn-scan-close" type="button">Abbrechen</button>
+</div>
+
+<!-- Einstellungen -->
+<main id="view-settings" class="hidden">
+  <button id="btn-back" class="btn-secondary" type="button">← Zurück zur Ticketprüfung</button>
+  <header class="app-header">
+    <img class="portrait" src="portrait.webp" alt="Der Zuglord aus THE LAST STOP">
+    <h1 class="app-title">Einstellungen</h1>
+  </header>
+
+  <h3>Datenzeitraum</h3>
+  <p id="coverage-settings">Wird geladen …</p>
+  <p class="hint">Die Web-Version lädt nur das Monatspaket des geprüften
+    Reisedatums (ca. 3–4 MB) und speichert es im Browser zwischen.
+    Danach läuft die Prüfung auch offline. Neue Monate erscheinen
+    automatisch, sobald sie auf dem Update-Server liegen.</p>
+
+  <h3>Zwischenspeicher</h3>
+  <p id="cache-info">–</p>
+  <button id="btn-clear-cache" class="btn-secondary" type="button">Zwischenspeicher leeren</button>
+
+  <h3>Datenherkunft</h3>
+  <p>Historische Fahrplandaten: piebro/deutsche-bahn-data
+    (Hugging Face, CC BY 4.0, DB-Daten).<br>
+    Keine offiziellen DB-Angaben. Prüfungshilfe nach der 1-Jahr-Regel,
+    keine DB-Auskunft. Historisch zählt die tatsächliche Verspätung am Ziel.</p>
+
+  <h3>Ticket-Scan</h3>
+  <p>Gelesen werden DB-Ticket-Barcodes nach UIC 918.3 (klassische
+    Online-/Handytickets). Neue Formate (UIC 918.9, Deutschlandticket)
+    werden nicht gelesen. Die Signatur wird nicht geprüft – der Scan
+    füllt nur die Felder vor, es wird nichts gespeichert oder gesendet.</p>
+
+  <p class="version">Zuglord Historie · Web-Version 1.0</p>
+</main>
+
+<script src="vendor/pako.min.js"></script>
+<script src="vendor/sql-wasm.js"></script>
+<script src="js/core.js"></script>
+<script src="js/ticket-parser.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
