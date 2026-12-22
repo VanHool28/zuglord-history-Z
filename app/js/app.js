@@ -350,14 +350,17 @@
   async function handleScannedTicket(bytes) {
     var data = await window.ZuglordTicketParser.parseTicket(bytes);
     stopScan();
-    if (data.date) els.date.value = data.date;
+    // Alle Felder aus dem Scan übernehmen oder leeren – alte Werte
+    // (z. B. ICE 1021) dürfen nicht stehen bleiben.
+    els.date.value = data.date || '';
     if (data.trainType) els.type.value = data.trainType;
-    if (data.trainNumber) els.number.value = data.trainNumber;
-    if (data.from) els.from.value = data.from;
-    if (data.to) els.to.value = data.to;
+    els.number.value = data.trainNumber || '';
+    els.from.value = data.from || '';
+    els.to.value = data.to || '';
     var missing = [];
     if (!data.date) missing.push('Reisedatum');
-    if (!data.trainNumber) missing.push('Zugnummer (Ticket ohne Zugbindung?)');
+    if (!data.trainType) missing.push('Zugtyp');
+    if (!data.trainNumber && !data.bindingLifted) missing.push('Zugnummer (Ticket ohne Zugbindung?)');
     if (!data.from) missing.push('Von');
     if (!data.to) missing.push('Bis/Ziel');
     setStatus('Ticket gelesen – bitte Felder prüfen und dann „Ticket prüfen“ tippen.' +

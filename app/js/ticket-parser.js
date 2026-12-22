@@ -9,8 +9,8 @@
  * S031 gültig ab) und "U_TLAY" (Ticket-Text) als Rückfallquelle.
  *
  * Die Signatur wird NICHT geprüft – nur Reisedaten zum Vorbefüllen.
- * Nichts wird gespeichert oder gesendet. Neue Formate (UIC 918.9 /
- * DOSIPAS / U_FLEX, VDV) werden nicht gelesen.
+ * Nichts wird gespeichert oder gesendet. U_FLEX (UIC 918.9) im Container und dynamische DOSIPAS-Codes
+ * werden ebenfalls gelesen (uper.js/fcb-schemas.js).
  */
 (function (global) {
   'use strict';
@@ -117,16 +117,390 @@
     return cleaned || null;
   }
 
+
+  // ---------- U_FLEX (UIC 918.9) / DOSIPAS ----------
+  // Decoder + Schemata: js/uper.js + js/fcb-schemas.js (ticketish, MIT).
+  function fcbSchema(version) {
+    var schemas = global.ZuglordFcbSchemas;
+    if (!schemas) return null;
+    if (version === 1 || version === 13) return schemas.fcb1;
+    if (version === 2) return schemas.fcb2;
+    if (version === 3) return schemas.fcb3;
+    return null;
+  }
+
+  function isoFromIssuing(issuing, dayOffset) {
+    if (!issuing || !issuing.issuingYear || issuing.issuingDay == null ||
+        dayOffset == null) return null;
+    var d = new Date(Date.UTC(issuing.issuingYear, 0, issuing.issuingDay));
+    d.setUTCDate(d.getUTCDate() + dayOffset);
+    return d.toISOString().slice(0, 10);
+  }
+
+// ---------- Teilstrecken (Legs) ----------
+  // Ein Leg: {type, number, from, to, date, local}
+  // Fernverkehr = ICE/IC/EC mit Nummer. Nahverkehr (S-Bahn/RE/RB/NV)
+  // wird nur als Hinweis vermerkt, nie als Prüfstrecke eingetragen.
+  var FV_TYPES = { ICE: 1, IC: 1, EC: 1, ECE: 1 };
+
+  function normType(t) {
+    if (!t) return null;
+    t = String(t).toUpperCase().trim();
+    if (t === 'ECE') return 'EC';
+    return FV_TYPES[t] ? t : null;
+  }
+
+  /** "IC2166" / "IC 2166" / "2166" / "IC" -> {type, number} */
+  function parseTrainRef(ref, numFallback, typeHint) {
+    var type = null, number = null;
+    if (ref != null && String(ref).trim() !== '') {
+      var m = /^\s*(ICE|ECE|IC|EC|RJ|NJ)?\s*-?\s*(\d{1,5})?\s*$/i
+        .exec(String(ref).trim());
+      if (m && (m[1] || m[2])) {
+        type = normType(m[1]);
+        number = m[2] || null;
+      } else {
+        var m2 = /\b(ICE|ECE|IC|EC)\s?-?\s?(\d{1,5})\b/i.exec(String(ref));
+        if (m2) { type = normType(m2[1]); number = m2[2]; }
+      }
+    }
+    if (!number && numFallback != null && String(numFallback).trim() !== '')
+      number = String(numFallback).trim();
+    if (!type) type = normType(typeHint);
+    return { type: type, number: number };
+  }
+
+  /** Produkthinweis wie "IC Fahrkarte" / "ICE Fahrkarte" -> Typ. */
+  function typeHintFromProduct(product) {
+    if (!product) return null;
+    var m = /^\s*(ICE|ECE|IC|EC)\b/i.exec(String(product));
+    return m ? normType(m[1]) : null;
+  }
+
+  function legFromLink(link, issuing, typeHint) {
+    if (!link) return null;
+    var ref = parseTrainRef(link.trainIA5, link.trainNum, typeHint);
+    return {
+      type: ref.type, number: ref.number,
+      from: cleanStation(link.fromStationNameUTF8 || link.fromStationIA5),
+      to: cleanStation(link.toStationNameUTF8 || link.toStationIA5),
+      date: isoFromIssuing(issuing, link.travelDate),
+      local: false
+    };
+  }
+
+  /**
+   * Reisedaten aus dekodiertem U_FLEX ziehen. Sucht rekursiv im ganzen
+   * Dokument nach trainLinks und Reservierungen (auch in
+   * returnDescription/includedAddOns/extension), damit Teilstrecken
+   * nicht verloren gehen, wenn sie nicht direkt in validRegion stehen.
+   */
+  function extractFlex(ticket) {
+    var out = { date: null, from: null, to: null, texts: [], legs: [],
+                typeHint: null, localLeg: false, viaCodes: [] };
+    if (!ticket) return out;
+    var issuing = ticket.issuingDetail || {};
+
+    function addLeg(leg) {
+      if (!leg) return;
+      var dup = out.legs.some(function (l) {
+        return l.type === leg.type && l.number === leg.number &&
+          l.from === leg.from && l.to === leg.to && l.date === leg.date;
+      });
+      if (!dup) out.legs.push(leg);
+    }
+
+    function walk(node, depth) {
+      if (!node || typeof node !== 'object' || depth > 12) return;
+      if (Array.isArray(node)) {
+        node.forEach(function (n) { walk(n, depth + 1); });
+        return;
+      }
+      if (node.__choice__ === 'trainLink' && node.value) {
+        addLeg(legFromLink(node.value, issuing, out.typeHint));
+        return; // Wert nicht noch als Reservierung doppelt zählen
+      }
+      if (node.__choice__ === 'zones' || node.__choice__ === 'lines') {
+        out.localLeg = true; // Verbund-/Nahverkehrs-Gültigkeit
+      }
+      if (node.__choice__ === 'viaStations' && node.value) {
+        (function collectVia(n) {
+          if (!n || typeof n !== 'object') return;
+          if (Array.isArray(n)) { n.forEach(collectVia); return; }
+          if (n.stationIA5) out.viaCodes.push(String(n.stationIA5).trim());
+          collectVia(n.route);
+        })(node.value);
+      }
+      // Relevante Textwerte (Zugbindung/Via) einsammeln,
+      // ohne Personendaten zu übernehmen
+      Object.keys(node).forEach(function (k) {
+        var v = node[k];
+        if (typeof v === 'string' && v.length >= 4 && v.length <= 300 &&
+            !/passenger|holder/i.test(k) &&
+            /zugbindung|\bvia\b/i.test(v) &&
+            out.texts.indexOf(v) < 0) out.texts.push(v);
+      });
+      // Reservierung oder sonstiges Objekt mit Zug + Strecke
+      if ((node.trainIA5 != null || node.trainNum != null) &&
+          (node.serviceBrandAbrUTF8 || node.departureTime != null) &&
+          node.__choice__ == null) {
+        var ref = parseTrainRef(node.trainIA5, node.trainNum,
+          node.serviceBrandAbrUTF8 || node.serviceBrandNameUTF8);
+        if (ref.number) addLeg({
+          type: ref.type, number: ref.number,
+          from: cleanStation(node.fromStationNameUTF8 || node.fromStationIA5),
+          to: cleanStation(node.toStationNameUTF8 || node.toStationIA5),
+          date: isoFromIssuing(issuing, node.departureDate),
+          local: false
+        });
+      }
+      Object.keys(node).forEach(function (k) { walk(node[k], depth + 1); });
+    }
+
+    (ticket.transportDocument || []).forEach(function (doc) {
+      var t = doc && doc.ticket;
+      if (!t || !t.value) return;
+      var v = t.value;
+      if (v.fromStationNameUTF8 && !out.from)
+        out.from = cleanStation(v.fromStationNameUTF8);
+      if (v.toStationNameUTF8 && !out.to)
+        out.to = cleanStation(v.toStationNameUTF8);
+      if (!out.date && v.validFromDay != null)
+        out.date = isoFromIssuing(issuing, v.validFromDay);
+      if (!out.typeHint) out.typeHint = typeHintFromProduct(v.productIdIA5);
+      if (v.validRegionDesc) out.texts.push(v.validRegionDesc);
+      if (v.productIdIA5) out.texts.push(v.productIdIA5);
+      if (v.infoText) out.texts.push(String(v.infoText));
+    });
+    walk(ticket.transportDocument || [], 0);
+    // Legs ohne Typ mit Produkthinweis ergänzen (z. B. nur trainNum)
+    out.legs.forEach(function (l) { if (!l.type) l.type = out.typeHint; });
+    return out;
+  }
+
+  function parseFlexRecord(version, body) {
+    var schema = fcbSchema(version);
+    if (!schema || !global.ZuglordUper) return null;
+    try {
+      return extractFlex(global.ZuglordUper.decodeUper(schema, body));
+    } catch (e) { return null; }
+  }
+
+  /** DOSIPAS (dynamischer Code, z. B. DB Navigator): Header + FCB-Daten. */
+  function parseDosipas(data) {
+    var schemas = global.ZuglordFcbSchemas;
+    if (!schemas || !global.ZuglordUper) return null;
+    var versions = [2, 1];
+    for (var i = 0; i < versions.length; i++) {
+      try {
+        var header = global.ZuglordUper.decodeUper(
+          schemas['header' + versions[i]], data);
+        if (!header || header.format !== 'U' + versions[i]) continue;
+        var l2 = header.level2SignedData || {};
+        var l1 = l2.level1Data || {};
+        var records = (l1.dataSequence || []).slice();
+        if (l2.level2Data) records.push(l2.level2Data);
+        for (var j = 0; j < records.length; j++) {
+          var m = /^FCB(\d+)$/.exec(records[j].dataFormat || '');
+          if (m) {
+            var flex = parseFlexRecord(parseInt(m[1], 10), records[j].data);
+            if (flex) return flex;
+          }
+        }
+        return { date: null, from: null, to: null, texts: [], legs: [], dosipas: true };
+      } catch (e) { /* nächste Header-Version versuchen */ }
+    }
+    return null;
+  }
+
+/**
+   * Teilstrecken aus Texten ziehen (0080BL S021, U_TLAY), z. B.
+   * "IC2166 Nürnberg - Pforzheim", "Nürnberg - Pforzheim IC 2166",
+   * "NV*N-Hbf 12:34 IC2166" (NV = Nahverkehr vor/nach Fernverkehr).
+   */
+  function legsFromTexts(texts) {
+    var legs = [], localLeg = false;
+    texts.forEach(function (line) {
+      var segments = String(line).split(/[;|\n]/);
+      segments.forEach(function (seg) {
+        var s = seg.trim();
+        if (!s) return;
+        if (/\bNV\b|Nahverkehr|S-Bahn|\bS\s?\d{1,2}\b|\bRE\s?\d|\bRB\s?\d/i.test(s) &&
+            !/\b(ICE|ECE|IC|EC)\s?-?\s?\d/i.test(s)) {
+          localLeg = true;
+        }
+        if (/^NV\b/i.test(s) || /\bNV\s*\*/i.test(s)) localLeg = true;
+        var m = /\b(ICE|ECE|IC|EC)\s?-?\s?(\d{1,5})\b/i.exec(s);
+        if (!m) return;
+        var leg = { type: normType(m[1]), number: m[2],
+                    from: null, to: null, date: null, local: false };
+        var rest = (s.slice(0, m.index) + ' ' +
+                    s.slice(m.index + m[0].length)).trim();
+        rest = rest.replace(/\bNV\b\s*\*?/i, '').trim();
+        var route = /^(.+?)\s*(?:-|–|—|>|→|nach)\s*(.+)$/i.exec(rest);
+        if (route && !/^\d{1,2}:\d{2}/.test(route[1].trim())) {
+          leg.from = cleanStation(route[1].replace(/\d{1,2}:\d{2}\s*$/, ''));
+          leg.to = cleanStation(route[2].replace(/^\d{1,2}:\d{2}\s*/, ''));
+          // Nur echte Stationsnamen (keine Kürzel/Zeiten wie "F-Flugh 14:09")
+          var nameOk = function (x) {
+            return x && x.length >= 3 && !/\d/.test(x) &&
+              /^[A-Za-zÄÖÜäöüß]/.test(x);
+          };
+          if (!nameOk(leg.from) || !nameOk(leg.to)) {
+            leg.from = null; leg.to = null;
+          }
+        }
+        var dup = legs.some(function (l) {
+          return l.type === leg.type && l.number === leg.number &&
+            l.from === leg.from && l.to === leg.to;
+        });
+        if (!dup) legs.push(leg);
+      });
+    });
+    return { legs: legs, localLeg: localLeg };
+  }
+
+
+  /** Sichere Zuordnung von Via-Kürzeln (DB-Streckenkürzel). Nur
+   *  eindeutige Fälle; unbekannte Kürzel werden nicht geraten. */
+  var VIA_STATIONS = { PF: 'Pforzheim Hbf' };
+
+  function bindingLiftedIn(texts) {
+    return texts.some(function (t) {
+      return /zugbindung\s*:?\s*(ist\s+)?aufgehoben|aufgehobene\s+zugbindung/i
+        .test(t);
+    });
+  }
+
+  /** Letztes Kürzel einer Via-Angabe, z. B. "Via: <1080> (AA*SGM*…)*VAI*PF". */
+  function viaCodesFromTexts(texts) {
+    var codes = [];
+    texts.forEach(function (line) {
+      var m = /\bvia\b\s*:?\s*(.+)$/i.exec(String(line));
+      if (!m) return;
+      var tokens = m[1].toUpperCase().split(/[^A-ZÄÖÜ0-9]+/)
+        .filter(function (t) {
+          return t.length >= 1 && t.length <= 6 && /[A-ZÄÖÜ]/.test(t);
+        });
+      if (tokens.length) codes.push(tokens[tokens.length - 1]);
+    });
+    return codes;
+  }
+
+  function finishTicket(date, from, to, texts, formatName, extra) {
+    extra = extra || {};
+    var legs = (extra.legs || []).slice();
+    var fromTexts = legsFromTexts(texts);
+    fromTexts.legs.forEach(function (l) {
+      var existing = legs.filter(function (x) {
+        return x.number === l.number &&
+          (x.type === l.type || !x.type || !l.type);
+      })[0];
+      if (existing) {
+        if (!existing.type) existing.type = l.type;
+        if (!existing.from) existing.from = l.from;
+        if (!existing.to) existing.to = l.to;
+      } else legs.push(l);
+    });
+    var localLeg = !!(extra.localLeg || fromTexts.localLeg);
+    var fvLegs = legs.filter(function (l) { return l.type && l.number; });
+    var chosen = fvLegs[0] || null;
+    var trainType = chosen ? chosen.type : (extra.typeHint || null);
+    var trainNumber = chosen ? chosen.number : null;
+    if (chosen) {
+      if (chosen.date) date = chosen.date;
+      // Fernverkehrs-Teilstrecke statt Gesamtstrecke eintragen
+      if (chosen.from) from = chosen.from;
+      if (chosen.to) to = chosen.to;
+    }
+    var bindingLifted = bindingLiftedIn(texts);
+    var notes = [];
+    if (bindingLifted) {
+      notes.push('✅ Im Ticket steht bereits: Zugbindung aufgehoben. ' +
+        'Die ursprüngliche Zugnummer wurde vom DB Navigator ' +
+        'entfernt – zur Gegenprüfung Zugnummer von Hand eintragen.');
+    }
+    // Via-Endknoten (z. B. *PF = Pforzheim Hbf) als Ziel der
+    // Fernverkehrs-Teilstrecke, wenn keine Teilstrecke gefunden wurde
+    // und das Gesamtziel per Nahverkehr erreicht wird.
+    var viaCodes = (extra.viaCodes || []).concat(viaCodesFromTexts(texts));
+    var viaCode = viaCodes.length ? viaCodes[viaCodes.length - 1] : null;
+    var viaDest = viaCode ? VIA_STATIONS[String(viaCode).toUpperCase()] : null;
+    if (viaDest && !(chosen && chosen.to) && extra.overallTo &&
+        extra.overallTo.toLowerCase().indexOf(
+          viaDest.split(' ')[0].toLowerCase()) < 0) {
+      to = viaDest;
+      notes.push('Als Ziel ist ' + viaDest + ' eingetragen (letzter ' +
+        'Fernverkehrsknoten laut Via-Angabe). ' + extra.overallTo +
+        ' wird per Nahverkehr erreicht und ist nicht in den ' +
+        'Offline-Daten.');
+    }
+    if (fvLegs.length > 1) {
+      notes.push('Im Ticket stehen mehrere Fernverkehrszüge (' +
+        fvLegs.map(function (l) { return l.type + ' ' + l.number; })
+          .join(', ') +
+        '). Eingetragen ist der erste – bitte prüfen.');
+    }
+    var legDiffers = chosen && ((chosen.from && extra.overallFrom &&
+        chosen.from !== extra.overallFrom) ||
+      (chosen.to && extra.overallTo && chosen.to !== extra.overallTo));
+    if (chosen && (localLeg || legDiffers)) {
+      notes.push('Eingetragen ist nur die Fernverkehrs-Teilstrecke' +
+        (chosen && chosen.from && chosen.to
+          ? ' (' + chosen.from + ' → ' + chosen.to + ')' : '') +
+        '. Der Nahverkehrs-Teil (z. B. S-Bahn) ist nicht in den ' +
+        'Offline-Daten und wird nicht geprüft.');
+    }
+    if (!trainNumber && !bindingLifted) {
+      notes.push('Im Ticket steht keine Zugnummer/Zugbindung für einen ' +
+        'Fernverkehrszug. Zugtyp und Zugnummer bitte von Hand ' +
+        'eintragen – alte Werte wurden geleert.');
+    }
+    var joined = texts.join('\n');
+    if (!date) date = germanDateToIso(joined);
+    if (!from || !to) {
+      var route = /\bvon\s+(.+?)\s+nach\s+(.+?)(?:\n|$)/i.exec(joined);
+      if (route) {
+        if (!from) from = cleanStation(route[1]);
+        if (!to) to = cleanStation(route[2]);
+      }
+    }
+    if (!date && !trainNumber && !from && !to) {
+      throw TicketParseException(
+        'Code gelesen (' + formatName + '), aber keine Reisedaten ' +
+        '(Datum/Zug/Strecke) darin gefunden. Bitte Daten von Hand ' +
+        'eintragen und Keks die genaue Meldung nennen.');
+    }
+    return { date: date, trainType: trainType, trainNumber: trainNumber,
+             from: from, to: to,
+             note: notes.length ? notes.join(' ') : null,
+             bindingLifted: bindingLifted };
+  }
+
   /**
    * Ticket-Bytes parsen. inflateFn optional (Tests/Node).
    * Liefert {date, trainType, trainNumber, from, to, note}.
    */
   async function parseTicket(data, inflateFn) {
-    if (!data || data.length < 20 || ascii(data, 0, 3) !== '#UT') {
+    if (!data || data.length < 20) {
       throw TicketParseException(
-        'Kein DB-Ticket-Barcode nach UIC 918.3 erkannt. ' +
-        'Bitte den großen Aztec-Code des Online-/Handytickets scannen ' +
-        'oder die Daten von Hand eintragen.');
+        'Code zu kurz oder leer. Bitte den großen Aztec-Code des ' +
+        'Tickets scannen oder die Daten von Hand eintragen.');
+    }
+    if (ascii(data, 0, 3) !== '#UT') {
+      var dosipas = parseDosipas(data);
+      if (dosipas) {
+        return finishTicket(dosipas.date, dosipas.from, dosipas.to,
+          dosipas.texts, 'DOSIPAS/UIC 918.9',
+          { legs: dosipas.legs, typeHint: dosipas.typeHint,
+            localLeg: dosipas.localLeg, viaCodes: dosipas.viaCodes,
+            overallFrom: dosipas.from, overallTo: dosipas.to });
+      }
+      throw TicketParseException(
+        'Code gelesen, aber kein bekanntes DB-Ticket-Format ' +
+        '(weder UIC 918.3 noch DOSIPAS/918.9). Bitte den großen ' +
+        'Aztec-Code des Tickets scannen, Daten von Hand eintragen ' +
+        'und Keks die genaue Meldung nennen.');
     }
     var version = parseInt(ascii(data, 3, 5), 10);
     if (isNaN(version)) throw TicketParseException('Barcode-Version nicht lesbar.');
@@ -134,8 +508,8 @@
     if (version === 1) signatureLength = 50;
     else if (version === 2) signatureLength = 64;
     else throw TicketParseException(
-      'Barcode-Version ' + version + ' wird nicht unterstützt ' +
-      '(neues Format, z. B. UIC 918.9). Bitte Daten von Hand eintragen.');
+      'Barcode-Version ' + version + ' wird nicht unterstützt. ' +
+      'Bitte Daten von Hand eintragen und Keks die Meldung nennen.');
     var payloadStart = 14 + signatureLength + 4;
     if (data.length <= payloadStart) throw TicketParseException('Barcode unvollständig.');
 
@@ -145,75 +519,68 @@
     } catch (e) {
       if (e && e.name === 'TicketParseException') throw e;
       throw TicketParseException(
-        'Ticketdaten konnten nicht entpackt werden. ' +
+        'Ticketdaten konnten nicht entpackt werden (UIC 918.3). ' +
         'Bitte erneut scannen oder von Hand eintragen.');
     }
     if (!uncompressed || uncompressed.length === 0 || uncompressed.length > 1000000) {
       throw TicketParseException(
-        'Ticketdaten konnten nicht entpackt werden. ' +
+        'Ticketdaten konnten nicht entpackt werden (UIC 918.3). ' +
         'Bitte erneut scannen oder von Hand eintragen.');
     }
 
     var containers = parseContainers(uncompressed);
     if (!containers.length) {
-      throw TicketParseException('Keine Ticketdaten im Barcode gefunden.');
+      throw TicketParseException(
+        'Code gelesen (UIC 918.3), aber keine Ticketdaten darin gefunden. ' +
+        'Bitte Daten von Hand eintragen und Keks die Meldung nennen.');
     }
 
     var date = null, from = null, to = null, texts = [];
+    var legs = [], typeHint = null, localLeg = false, viaCodes = [];
+    var overallFrom = null, overallTo = null;
+    var containerIds = containers.map(function (c) { return c.id; });
     containers.forEach(function (c) {
-      if (c.id === '0080BL') {
+      if (c.id === 'U_FLEX') {
+        var flex = parseFlexRecord(parseInt(c.version, 10), c.body);
+        if (flex) {
+          if (!date) date = flex.date;
+          if (!from) from = flex.from;
+          if (!to) to = flex.to;
+          if (!overallFrom) overallFrom = flex.from;
+          if (!overallTo) overallTo = flex.to;
+          if (!typeHint) typeHint = flex.typeHint;
+          if (flex.localLeg) localLeg = true;
+          legs = legs.concat(flex.legs || []);
+          texts = texts.concat(flex.texts);
+          viaCodes = viaCodes.concat(flex.viaCodes || []);
+        }
+      } else if (c.id === '0080BL') {
         var s = parseDbSBlocks(c.body, c.version);
         if (!date) date = germanDateToIso(s['S031']);
         if (!from) from = cleanStation(s['S015']);
         if (!to) to = cleanStation(s['S016']);
-        if (s['S021']) texts.push(s['S021']);
-        if (s['S001']) texts.push(s['S001']);
+        if (!overallFrom) overallFrom = cleanStation(s['S015']);
+        if (!overallTo) overallTo = cleanStation(s['S016']);
+        // Produktklasse: A = ICE, B = IC/EC, C = Nahverkehr
+        var pc = s['S003'] || s['S002'];
+        if (!typeHint && pc === 'A') typeHint = 'ICE';
+        if (!typeHint && (pc === 'B' || pc === '1')) typeHint = 'IC';
+        if (!typeHint && pc === '2') typeHint = 'ICE';
+        if (pc === 'C' || pc === '0') localLeg = true;
+        // Alle S-Blöcke als Textquelle (außer Namen S023/S028)
+        Object.keys(s).forEach(function (k) {
+          if (k !== 'S023' && k !== 'S028') texts.push(s[k]);
+        });
       } else if (c.id === 'U_TLAY') {
         texts = texts.concat(parseTlayTexts(c.body));
       }
     });
 
-    var joined = texts.join('\n');
-    var trainMatches = [];
-    var trainRe = /\b(ICE|ECE|IC|EC)\s?-?\s?(\d{1,5})\b/g;
-    var m;
-    while ((m = trainRe.exec(joined)) !== null) trainMatches.push(m);
-    var firstTrain = trainMatches[0] || null;
-    var trainType = firstTrain ? (firstTrain[1] === 'ECE' ? 'EC' : firstTrain[1]) : null;
-    var trainNumber = firstTrain ? firstTrain[2] : null;
-    var note = trainMatches.length > 1
-      ? 'Im Ticket stehen mehrere Züge (' +
-        trainMatches.map(function (t) { return t[0]; }).join(', ') +
-        '). Eingetragen ist der erste – bitte prüfen.'
-      : null;
-
-    if (!date) date = germanDateToIso(joined);
-    if (!from || !to) {
-      var route = /\bvon\s+(.+?)\s+nach\s+(.+?)(?:\n|$)/i.exec(joined);
-      if (route) {
-        if (!from) from = cleanStation(route[1]);
-        if (!to) to = cleanStation(route[2]);
-      } else {
-        for (var i = 0; i < texts.length; i++) {
-          var rm = /^([A-Za-zÄÖÜäöüß][^-\n]{2,}?)\s+-\s+([A-Za-zÄÖÜäöüß][^-\n]{2,})$/
-            .exec(texts[i].trim());
-          if (!rm) continue;
-          if (!from) from = cleanStation(rm[1]);
-          if (!to) to = cleanStation(rm[2]);
-          break;
-        }
-      }
-    }
-
-    if (!date && !trainNumber && !from && !to) {
-      throw TicketParseException(
-        'Barcode gelesen, aber keine Reisedaten (Datum/Zug/Strecke) darin gefunden. ' +
-        'Bitte Daten von Hand eintragen.');
-    }
-    return {
-      date: date, trainType: trainType, trainNumber: trainNumber,
-      from: from, to: to, note: note
-    };
+    return finishTicket(date, from, to, texts,
+      'UIC 918.3, Inhalt: ' + containerIds.join(', '),
+      { legs: legs, typeHint: typeHint, localLeg: localLeg,
+        viaCodes: viaCodes,
+        overallFrom: overallFrom, overallTo: overallTo });
   }
 
   var api = { parseTicket: parseTicket, TicketParseException: TicketParseException };
