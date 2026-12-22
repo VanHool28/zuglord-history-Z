@@ -74,7 +74,7 @@
 <div id="view-scan" class="overlay hidden" role="dialog" aria-label="Ticket-Code scannen">
   <video id="scan-video" playsinline muted></video>
   <div class="scan-frame" aria-hidden="true"></div>
-  <p class="scan-hint">Den großen Aztec-Code des Tickets in den Rahmen halten.</p>
+  <p class="scan-hint">Den großen Aztec-Code des Tickets in den Rahmen halten. Tipp: Bildschirm-Helligkeit hoch, Code groß anzeigen.</p>
   <p id="scan-status" class="scan-status" role="status"></p>
   <button id="btn-scan-close" class="btn-scan-close" type="button">Abbrechen</button>
 </div>
@@ -105,9 +105,8 @@
     keine DB-Auskunft. Historisch zählt die tatsächliche Verspätung am Ziel.</p>
 
   <h3>Ticket-Scan</h3>
-  <p>Gelesen werden DB-Ticket-Barcodes nach UIC 918.3 (klassische
-    Online-/Handytickets). Neue Formate (UIC 918.9, Deutschlandticket)
-    werden nicht gelesen. Die Signatur wird nicht geprüft – der Scan
+  <p>Gelesen werden DB-Ticket-Barcodes nach UIC 918.3 und UIC 918.9
+    (U_FLEX/DOSIPAS, z. B. DB Navigator). Die Signatur wird nicht geprüft – der Scan
     füllt nur die Felder vor, es wird nichts gespeichert oder gesendet.</p>
 
   <p class="version">Zuglord Historie · Web-Version 1.0</p>
@@ -116,6 +115,8 @@
 <script src="vendor/pako.min.js"></script>
 <script src="vendor/sql-wasm.js"></script>
 <script src="js/core.js"></script>
+<script src="js/fcb-schemas.js"></script>
+<script src="js/uper.js"></script>
 <script src="js/ticket-parser.js"></script>
 <script src="js/app.js"></script>
 </body>

@@ -6,7 +6,7 @@
  * App selbst in der Cache API ("zuglord-monatspakete-v1") – hier wird
  * dafür nichts angefasst.
  */
-var SHELL_CACHE = 'zuglord-web-shell-v2';
+var SHELL_CACHE = 'zuglord-web-shell-v5';
 var SHELL_FILES = [
   '.',
   'index.html',
@@ -17,6 +17,8 @@ var SHELL_FILES = [
   'icons/icon-512.png',
   'icons/icon-maskable-512.png',
   'js/core.js',
+  'js/fcb-schemas.js',
+  'js/uper.js',
   'js/ticket-parser.js',
   'js/app.js',
   'vendor/pako.min.js',
